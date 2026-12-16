@@ -41,7 +41,7 @@ class SeguridadConfig {
   }
 
   @Bean
-  CorsConfigurationSource cors(PropiedadesPedidos props) {
+  CorsConfigurationSource corsConfigurationSource(PropiedadesPedidos props) {
     var c = new CorsConfiguration();
     c.setAllowedOriginPatterns(props.api().origenesCors());
     c.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));

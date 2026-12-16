@@ -3,6 +3,7 @@ package com.pedidos.servicio;
 import static com.pedidos.servicio.adaptador.salida.mongo.Colecciones.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -153,5 +154,18 @@ class ApiPedidosIT extends ContenedoresIT {
     http.perform(get("/pedidos").param("tiendaId", "t-07")).andExpect(status().isOk())
         .andExpect(jsonPath("$.elementos.length()").value(1));
     http.perform(get("/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+  }
+
+  @Test
+  void el_navegador_puede_llamar_desde_otro_origen_con_la_api_key() throws Exception {
+    var origen = "https://ops.ejemplo.com";
+    http.perform(options("/pedidos").header("Origin", origen)
+            .header("Access-Control-Request-Method", "GET")
+            .header("Access-Control-Request-Headers", "x-api-key"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Access-Control-Allow-Origin", origen));
+    http.perform(get("/pedidos").param("tiendaId", "t-07").header("Origin", origen))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Access-Control-Allow-Origin", origen));
   }
 }
