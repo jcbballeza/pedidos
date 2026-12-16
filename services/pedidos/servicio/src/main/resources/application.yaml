@@ -1,0 +1,66 @@
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+
+spring:
+  application:
+    name: pedidos
+  data:
+    mongodb:
+      # Viene del secreto mongo-uri
+      uri: ${MONGO_URI:mongodb://localhost:27017/pedidos}
+      auto-index-creation: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    problemdetails:
+      enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  opentelemetry:
+    resource-attributes:
+      "[gcp.project_id]": ${GOOGLE_CLOUD_PROJECT:local}
+  tracing:
+    sampling:
+      probability: ${TRACE_SAMPLING:1.0}
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health
+      path-mapping:
+        health: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  structured:
+    format:
+      console: com.pedidos.servicio.config.FormatoCloudLogging
+
+pedidos:
+  api:
+    habilitada: true
+    origenes-cors: ${CORS_ORIGINS:*}
+    tamano-maximo-bytes: 65536
+  relay:
+    habilitado: false
+    barrido-ms: 30000
+  pubsub:
+    proyecto: ${GOOGLE_CLOUD_PROJECT:}
+    topico: ${TOPIC:orders.events}
+    emulador: ${PUBSUB_EMULATOR_HOST:}
+  seguridad:
+    oidc-habilitado: ${OIDC_ENABLED:false}

@@ -1,0 +1,3 @@
+<APIProxy name="pedidos-v1">
+  <Description>API de pedidos: API key, límites y token de identidad hacia Cloud Run</Description>
+</APIProxy>

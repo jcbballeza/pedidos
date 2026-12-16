@@ -1,0 +1,10 @@
+<TargetEndpoint name="default">
+  <HTTPTargetConnection>
+    <Authentication>
+      <GoogleIDToken>
+        <Audience>__ORDERS_URL__</Audience>
+      </GoogleIDToken>
+    </Authentication>
+    <URL>__ORDERS_URL__</URL>
+  </HTTPTargetConnection>
+</TargetEndpoint>

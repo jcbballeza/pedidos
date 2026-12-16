@@ -1,0 +1,11 @@
+<VerifyJWT name="VJ-Token">
+  <Algorithm>RS256</Algorithm>
+  <Source>request.header.authorization</Source>
+  <PublicKey>
+    <JWKS uri="__OIDC_JWKS__"/>
+  </PublicKey>
+  <Issuer>__OIDC_ISSUER__</Issuer>
+  <Audience>__OIDC_AUDIENCE__</Audience>
+  <TimeAllowance>30s</TimeAllowance>
+  <IgnoreUnresolvedVariables>false</IgnoreUnresolvedVariables>
+</VerifyJWT>

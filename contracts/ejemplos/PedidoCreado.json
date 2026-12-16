@@ -1,0 +1,17 @@
+{
+  "eventoId": "3a9d5e7f-1b2c-4d3e-8f4a-5b6c7d8e9f0a",
+  "tipo": "PedidoCreado",
+  "versionEsquema": 1,
+  "pedidoId": "0b8e7c1d-2f3a-4b5c-8d9e-0f1a2b3c4d5e",
+  "version": 1,
+  "ocurridoEn": "2026-12-09T18:29:00Z",
+  "datos": {
+    "clienteId": "cliente-42",
+    "tiendaId": "tienda-001",
+    "estado": "CREADO",
+    "lineas": [
+      { "sku": "CAFE-AMERICANO", "cantidad": 2, "precioUnitario": { "monto": "45.00", "moneda": "MXN" } }
+    ],
+    "total": { "monto": "90.00", "moneda": "MXN" }
+  }
+}

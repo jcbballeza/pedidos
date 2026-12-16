@@ -1,0 +1,188 @@
+asyncapi: 3.0.0
+info:
+  title: Eventos de Pedidos
+  version: 1.0.0
+  description: |
+    Eventos de dominio del contexto Pedidos, publicados con el patrón Outbox: se guardan en la misma
+    transacción de MongoDB que el cambio del pedido (colección pedidos_outbox) y un relay
+    (Change Streams + barrido de respaldo) los publica en Pub/Sub. Garantías:
+
+    - **Al menos una vez.** Un evento puede llegar repetido: los consumidores deduplican por `eventoId`.
+    - **Orden por pedido.** ordering key = `pedidoId`; las suscripciones tienen message ordering.
+      Entre pedidos distintos no hay orden.
+    - **Versión monotónica.** `version` es la del agregado tras el cambio (1 para PedidoCreado). Un
+      consumidor descarta un evento con versión menor o igual a la que ya aplicó.
+    - **Evolución.** Cambios compatibles (campos nuevos) no suben `versionEsquema`; los consumidores
+      son lectores tolerantes. Un cambio incompatible sube `versionEsquema` y convive en paralelo.
+
+    Ejemplos verificados por pruebas de productor y consumidor: contracts/ejemplos/*.json
+  tags:
+    - name: pedidos
+defaultContentType: application/json
+servers:
+  gcp:
+    host: pubsub.googleapis.com
+    protocol: googlepubsub
+    description: Proyecto GCP del despliegue (Pub/Sub)
+channels:
+  ordersEvents:
+    address: orders.events
+    title: Tópico de eventos de pedidos
+    servers:
+      - $ref: '#/servers/gcp'
+    messages:
+      PedidoCreado: { $ref: '#/components/messages/PedidoCreado' }
+      EstadoCambiado: { $ref: '#/components/messages/EstadoCambiado' }
+    bindings:
+      googlepubsub:
+        bindingVersion: 0.2.0
+        messageRetentionDuration: 604800s
+operations:
+  publicarEventosDePedido:
+    action: send
+    channel: { $ref: '#/channels/ordersEvents' }
+    summary: El relay del outbox publica cada evento confirmado en MongoDB
+    messages:
+      - $ref: '#/channels/ordersEvents/messages/PedidoCreado'
+      - $ref: '#/channels/ordersEvents/messages/EstadoCambiado'
+  posRecibeCambiosDeEstado:
+    action: receive
+    channel: { $ref: '#/channels/ordersEvents' }
+    summary: |
+      Suscripción orders-pos (push a pos-adapter /pubsub, filtro attributes.tipo = "EstadoCambiado").
+      Reintentos con backoff 10 s a 300 s; tras 5 entregas fallidas va a orders.events.dlq-pos.
+    messages:
+      - $ref: '#/channels/ordersEvents/messages/EstadoCambiado'
+  notificacionesRecibeEventos:
+    action: receive
+    channel: { $ref: '#/channels/ordersEvents' }
+    summary: Suscripción orders-notif (push a notifications /pubsub). DLQ orders.events.dlq-notif.
+    messages:
+      - $ref: '#/channels/ordersEvents/messages/PedidoCreado'
+      - $ref: '#/channels/ordersEvents/messages/EstadoCambiado'
+  analiticaRecibeEventos:
+    action: receive
+    channel: { $ref: '#/channels/ordersEvents' }
+    summary: Suscripción orders-bq, escribe directo en BigQuery (pedidos.order_events).
+    messages:
+      - $ref: '#/channels/ordersEvents/messages/PedidoCreado'
+      - $ref: '#/channels/ordersEvents/messages/EstadoCambiado'
+components:
+  messages:
+    PedidoCreado:
+      name: PedidoCreado
+      title: Se creó un pedido
+      headers: { $ref: '#/components/schemas/Atributos' }
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Sobre'
+          - type: object
+            properties:
+              tipo: { const: PedidoCreado }
+              version: { const: 1 }
+              datos: { $ref: '#/components/schemas/DatosPedidoCreado' }
+      bindings:
+        googlepubsub:
+          bindingVersion: 0.2.0
+          orderingKey: '{pedidoId}'
+      examples:
+        - name: alta
+          payload:
+            eventoId: 3a9d5e7f-1b2c-4d3e-8f4a-5b6c7d8e9f0a
+            tipo: PedidoCreado
+            versionEsquema: 1
+            pedidoId: 0b8e7c1d-2f3a-4b5c-8d9e-0f1a2b3c4d5e
+            version: 1
+            ocurridoEn: '2026-12-09T18:29:00Z'
+            datos:
+              clienteId: cliente-42
+              tiendaId: tienda-001
+              estado: CREADO
+              lineas:
+                - { sku: CAFE-AMERICANO, cantidad: 2, precioUnitario: { monto: '45.00', moneda: MXN } }
+              total: { monto: '90.00', moneda: MXN }
+    EstadoCambiado:
+      name: EstadoCambiado
+      title: Cambió el estado de un pedido
+      headers: { $ref: '#/components/schemas/Atributos' }
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Sobre'
+          - type: object
+            properties:
+              tipo: { const: EstadoCambiado }
+              version: { type: integer, minimum: 2 }
+              datos: { $ref: '#/components/schemas/DatosEstadoCambiado' }
+      bindings:
+        googlepubsub:
+          bindingVersion: 0.2.0
+          orderingKey: '{pedidoId}'
+      examples:
+        - name: confirmacion
+          payload:
+            eventoId: 6f1c2a4e-8d3b-4f5a-9c7e-1b2d3e4f5a6b
+            tipo: EstadoCambiado
+            versionEsquema: 1
+            pedidoId: 0b8e7c1d-2f3a-4b5c-8d9e-0f1a2b3c4d5e
+            version: 2
+            ocurridoEn: '2026-12-09T18:30:00Z'
+            datos: { tiendaId: tienda-001, estadoAnterior: CREADO, estadoNuevo: CONFIRMADO }
+  schemas:
+    Atributos:
+      type: object
+      description: Atributos de Pub/Sub (permiten filtrar suscripciones sin leer el cuerpo)
+      required: [eventoId, tipo, pedidoId, version]
+      properties:
+        eventoId: { type: string, format: uuid }
+        tipo: { type: string, enum: [PedidoCreado, EstadoCambiado] }
+        pedidoId: { type: string, format: uuid }
+        version: { type: string, pattern: '^\d+$' }
+        traceparent:
+          type: string
+          pattern: '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'
+          description: Contexto W3C de la petición que originó el evento; opcional para los consumidores
+    Sobre:
+      type: object
+      required: [eventoId, tipo, versionEsquema, pedidoId, version, ocurridoEn, datos]
+      properties:
+        eventoId: { type: string, format: uuid, description: Llave de deduplicación }
+        tipo: { type: string }
+        versionEsquema: { type: integer, const: 1 }
+        pedidoId: { type: string, format: uuid, description: También es la ordering key }
+        version: { type: integer, minimum: 1, description: Versión del agregado tras el cambio }
+        ocurridoEn: { type: string, format: date-time }
+        datos: { type: object }
+    EstadoPedido:
+      type: string
+      enum: [CREADO, CONFIRMADO, EN_PREPARACION, LISTO, ENTREGADO, CANCELADO]
+    Dinero:
+      type: object
+      required: [monto, moneda]
+      properties:
+        monto: { type: string, pattern: '^\d+\.\d{2}$' }
+        moneda: { type: string, pattern: '^[A-Z]{3}$' }
+    DatosPedidoCreado:
+      type: object
+      required: [clienteId, tiendaId, estado, lineas, total]
+      properties:
+        clienteId: { type: string }
+        tiendaId: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoPedido' }
+        lineas:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [sku, cantidad, precioUnitario]
+            properties:
+              sku: { type: string }
+              cantidad: { type: integer, minimum: 1 }
+              precioUnitario: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+    DatosEstadoCambiado:
+      type: object
+      required: [tiendaId, estadoAnterior, estadoNuevo]
+      properties:
+        tiendaId: { type: string }
+        estadoAnterior: { $ref: '#/components/schemas/EstadoPedido' }
+        estadoNuevo: { $ref: '#/components/schemas/EstadoPedido' }

@@ -1,0 +1,341 @@
+openapi: 3.1.0
+info:
+  title: API de Pedidos
+  version: 1.0.0
+  summary: Alta, consulta y ciclo de vida de pedidos de tienda.
+  description: |
+    Diseño contract-first. El servicio de referencia (services/pedidos) implementa este contrato.
+
+    **Concurrencia optimista.** Cada pedido tiene `version` (entero que sube en cada cambio) y se
+    expone como `ETag: "<version>"`. Toda modificación exige `If-Match`; si la versión no coincide
+    responde **409** con la versión actual. Sin `If-Match` responde **428**.
+
+    **Idempotencia.** `POST /pedidos` exige `Idempotency-Key`. Reintentar con la misma llave y el
+    mismo cuerpo devuelve el mismo pedido (`Idempotent-Replayed: true`) sin crear otro ni emitir otro
+    evento. Reusar la llave con un cuerpo distinto responde **422**. Las llaves viven 24 h.
+
+    **Errores.** Siempre `application/problem+json` (RFC 9457) con un `codigo` estable para máquinas.
+
+    **Seguridad.** Apigee valida la API key del consumidor y, en producción, el token OAuth2 (JWT del
+    IdP); el servicio vuelve a validar firma, emisor, audiencia y scopes (defensa en profundidad).
+    Ver docs/seguridad.md.
+servers:
+  - url: https://api.pedidos.bicsolutions.com
+    description: Producción, detrás de Apigee
+  - url: http://localhost:8080
+    description: Local
+security:
+  - oauth2: []
+    apiKey: []
+tags:
+  - name: pedidos
+paths:
+  /pedidos:
+    post:
+      tags: [pedidos]
+      operationId: crearPedido
+      summary: Crear un pedido
+      security:
+        - oauth2: [pedidos.escribir]
+          apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearPedido' }
+            example:
+              clienteId: cliente-42
+              tiendaId: tienda-001
+              moneda: MXN
+              lineas:
+                - { sku: CAFE-AMERICANO, cantidad: 2, precioUnitario: 45.00 }
+      responses:
+        '201':
+          description: Creado (o repetido por Idempotency-Key)
+          headers:
+            Location: { schema: { type: string }, description: 'URL del pedido, /pedidos/{id}' }
+            ETag: { $ref: '#/components/headers/ETag' }
+            Idempotent-Replayed:
+              description: true si la respuesta es la de un intento anterior con la misma llave
+              schema: { type: boolean }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '400': { $ref: '#/components/responses/Invalido' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '413': { $ref: '#/components/responses/MuyGrande' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '429': { $ref: '#/components/responses/DemasiadasSolicitudes' }
+    get:
+      tags: [pedidos]
+      operationId: listarPedidos
+      summary: Listar pedidos recientes
+      security:
+        - oauth2: [pedidos.leer]
+          apiKey: []
+      parameters:
+        - { name: tiendaId, in: query, schema: { $ref: '#/components/schemas/TiendaId' } }
+        - { name: estado, in: query, schema: { $ref: '#/components/schemas/EstadoPedido' } }
+        - { name: limite, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - name: cursor
+          in: query
+          description: Valor de `siguiente` de la página anterior
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Pedidos más recientes primero
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [elementos]
+                properties:
+                  elementos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Pedido' }
+                  siguiente:
+                    type: string
+                    description: Cursor de la página siguiente; no viene en la última página
+        '400': { $ref: '#/components/responses/Invalido' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+  /pedidos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PedidoId'
+    get:
+      tags: [pedidos]
+      operationId: obtenerPedido
+      summary: Obtener un pedido
+      security:
+        - oauth2: [pedidos.leer]
+          apiKey: []
+      responses:
+        '200':
+          description: El pedido
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /pedidos/{id}/estado:
+    parameters:
+      - $ref: '#/components/parameters/PedidoId'
+    patch:
+      tags: [pedidos]
+      operationId: cambiarEstado
+      summary: Cambiar el estado de un pedido
+      description: |
+        Transiciones válidas: CREADO→CONFIRMADO|CANCELADO, CONFIRMADO→EN_PREPARACION|CANCELADO,
+        EN_PREPARACION→LISTO|CANCELADO, LISTO→ENTREGADO. Cualquier otra responde 422.
+      security:
+        - oauth2: [pedidos.escribir]
+          apiKey: []
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          description: ETag leído antes (p. ej. "3"). Acepta también W/"3" y 3.
+          schema: { type: string, example: '"3"' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [estado]
+              properties:
+                estado: { $ref: '#/components/schemas/EstadoPedido' }
+      responses:
+        '200':
+          description: Estado cambiado; ETag trae la nueva versión
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '400': { $ref: '#/components/responses/Invalido' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409':
+          description: Otro cliente modificó el pedido; volver a leerlo y reintentar
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problema'
+                  - type: object
+                    properties:
+                      versionActual: { type: integer, minimum: 1 }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '428':
+          description: Falta If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+  /health:
+    get:
+      operationId: salud
+      summary: Salud del servicio (sin autenticación)
+      security: []
+      responses:
+        '200':
+          description: Arriba
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [UP] }
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      description: |
+        JWT emitido por el IdP corporativo. client_credentials para sistemas (POS, integraciones);
+        authorization_code + PKCE para la consola de operadores.
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.bicsolutions.com/oauth2/token
+          scopes:
+            pedidos.leer: Consultar pedidos
+            pedidos.escribir: Crear pedidos y cambiar su estado
+        authorizationCode:
+          authorizationUrl: https://auth.bicsolutions.com/oauth2/authorize
+          tokenUrl: https://auth.bicsolutions.com/oauth2/token
+          scopes:
+            pedidos.leer: Consultar pedidos
+            pedidos.escribir: Crear pedidos y cambiar su estado
+    apiKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Identifica a la app consumidora en Apigee (cuota y analítica). No es autenticación del usuario.
+  parameters:
+    PedidoId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Una por intención de compra (UUID recomendado). Válida 24 h.
+      schema: { type: string, pattern: '^[A-Za-z0-9._:-]{8,128}$' }
+  headers:
+    ETag:
+      description: Versión del pedido entre comillas, p. ej. "3"
+      schema: { type: string }
+  schemas:
+    TiendaId: { type: string, pattern: '^[A-Za-z0-9_-]{1,20}$' }
+    EstadoPedido:
+      type: string
+      enum: [CREADO, CONFIRMADO, EN_PREPARACION, LISTO, ENTREGADO, CANCELADO]
+    Dinero:
+      type: object
+      required: [monto, moneda]
+      properties:
+        monto: { type: string, pattern: '^\d{1,9}\.\d{2}$', description: Decimal exacto como texto, example: '699.00' }
+        moneda: { type: string, pattern: '^[A-Z]{3}$', example: MXN }
+    CrearPedido:
+      type: object
+      additionalProperties: false
+      required: [clienteId, tiendaId, lineas]
+      properties:
+        clienteId: { type: string, pattern: '^[A-Za-z0-9_-]{1,40}$' }
+        tiendaId: { $ref: '#/components/schemas/TiendaId' }
+        moneda: { type: string, pattern: '^[A-Z]{3}$', default: MXN }
+        lineas:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [sku, cantidad, precioUnitario]
+            properties:
+              sku: { type: string, pattern: '^[A-Za-z0-9-]{1,30}$' }
+              cantidad: { type: integer, minimum: 1, maximum: 999 }
+              precioUnitario: { type: number, minimum: 0, multipleOf: 0.01 }
+    Pedido:
+      type: object
+      required: [id, clienteId, tiendaId, estado, version, lineas, total, historial, creadoEn, actualizadoEn]
+      properties:
+        id: { type: string, format: uuid }
+        clienteId: { type: string }
+        tiendaId: { $ref: '#/components/schemas/TiendaId' }
+        estado: { $ref: '#/components/schemas/EstadoPedido' }
+        version: { type: integer, minimum: 1 }
+        lineas:
+          type: array
+          items:
+            type: object
+            required: [sku, cantidad, precioUnitario, subtotal]
+            properties:
+              sku: { type: string }
+              cantidad: { type: integer }
+              precioUnitario: { $ref: '#/components/schemas/Dinero' }
+              subtotal: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        historial:
+          type: array
+          items:
+            type: object
+            required: [estado, version, en]
+            properties:
+              estado: { $ref: '#/components/schemas/EstadoPedido' }
+              version: { type: integer }
+              en: { type: string, format: date-time }
+        creadoEn: { type: string, format: date-time }
+        actualizadoEn: { type: string, format: date-time }
+    Problema:
+      type: object
+      description: RFC 9457
+      required: [type, title, status, codigo]
+      properties:
+        type: { type: string, example: 'urn:pedidos:error:CONFLICTO_DE_VERSION' }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        codigo:
+          type: string
+          enum: [DATO_INVALIDO, SOLICITUD_INVALIDA, IDEMPOTENCY_KEY_INVALIDA, IDEMPOTENCY_KEY_REUTILIZADA,
+                 TRANSICION_INVALIDA, PEDIDO_NO_ENCONTRADO, CONFLICTO_DE_VERSION, FALTA_IF_MATCH,
+                 CUERPO_DEMASIADO_GRANDE, ERROR_INTERNO]
+        errores:
+          type: array
+          items:
+            type: object
+            properties:
+              campo: { type: string }
+              mensaje: { type: string }
+  responses:
+    Invalido:
+      description: Datos inválidos, JSON mal formado, campos desconocidos o falta Idempotency-Key
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problema' } } }
+    NoAutenticado:
+      description: Token ausente, vencido o inválido
+    SinPermiso:
+      description: El token no trae el scope requerido
+    NoEncontrado:
+      description: No existe
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problema' } } }
+    NoProcesable:
+      description: Transición no permitida o Idempotency-Key reusada con otro cuerpo
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problema' } } }
+    MuyGrande:
+      description: Cuerpo de más de 64 KB
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problema' } } }
+    DemasiadasSolicitudes:
+      description: Cuota o spike arrest de Apigee

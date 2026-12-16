@@ -1,0 +1,31 @@
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f5f6f8; color: #1f2328; }
+main { max-width: 1400px; margin: 0 auto; padding: 16px; }
+.tablero { display: grid; grid-template-columns: 340px 1fr 1fr; gap: 20px; align-items: start; }
+.tarjeta { background: #fff; border: 1px solid #dde0e4; border-radius: 8px; padding: 16px; }
+label { display: grid; gap: 4px; margin-bottom: 12px; }
+input, select, button { font: inherit; min-height: 40px; }
+input, select { padding: 0 10px; border: 1px solid #c4c8ce; border-radius: 6px; min-width: 0; background: #fff; }
+button { padding: 0 14px; border: 0; border-radius: 6px; background: #b0005f; color: #fff; cursor: pointer; }
+button:disabled { opacity: .6; cursor: progress; }
+button.secundario { background: #e9ebee; color: #1f2328; }
+button.enlace { background: none; color: #b0005f; padding: 0; min-height: 0; }
+fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+legend { margin-bottom: 4px; }
+.linea { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.filtros { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+.pedidos { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.fila { width: 100%; display: grid; grid-template-columns: auto auto 1fr; gap: 10px; align-items: center; text-align: left; background: #fff; color: inherit; border: 1px solid #dde0e4; }
+.fila.activa { border-color: #b0005f; box-shadow: 0 0 0 1px #b0005f; }
+.meta { color: #5f6670; font-size: 14px; }
+.acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.insignia { font-size: 13px; padding: 2px 10px; border-radius: 12px; background: #e9ebee; }
+.insignia.ENTREGADO { background: #dff3e6; } .insignia.CANCELADO { background: #fde2e2; }
+.datos { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+.datos dt { color: #5f6670; } .datos dd { margin: 0; }
+table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #eef0f2; }
+.historial { padding-left: 20px; color: #5f6670; font-size: 14px; }
+.ok { color: #1a7f37; } .error { color: #c62828; }
+.aviso { background: #fff4d6; border: 1px solid #f0c36d; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; }
+.vacio { color: #5f6670; }
+@media (max-width: 1100px) { .tablero { grid-template-columns: 1fr; } }

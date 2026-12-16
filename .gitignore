@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env*
+.terraform/
+*.tfstate*
+infra/terraform.tfvars
+loadtest/resultado.json
+target/
+*.iml
+.idea/
+loadtest/resultado*.json
+infra/.terraform/
+infra/*.bin
+infra/*.tfstate*

@@ -1,0 +1,38 @@
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: consumidor-pos
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/pos_adapter}
+      database: pos_adapter
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  opentelemetry:
+    resource-attributes:
+      "[gcp.project_id]": ${GOOGLE_CLOUD_PROJECT:local}
+  tracing:
+    sampling:
+      probability: ${TRACE_SAMPLING:1.0}
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health
+      path-mapping:
+        health: health
+
+logging:
+  structured:
+    format:
+      console: com.pedidos.pos.config.FormatoCloudLogging
+
+pos:
+  # Solo para probar reintentos y DLQ
+  tiendas-caidas: ${POS_TIENDAS_CAIDAS:}
